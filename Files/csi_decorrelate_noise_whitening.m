@@ -12,7 +12,7 @@ function [data, scaleMatrix] = csi_decorrelate_noise_whitening(data, chan_ind, n
 %               thus with size [M x N x ...] equal to data.
 %
 % If no noise-covariance matrix is given, it will be calculated via a 
-% noise-mask of 2x (1/6) of the #samples from the tails of the spectrum. 
+% noise-mask of 2x (1/8) of the #samples from the tails of the spectrum. 
 %
 % Quincy van Houtum, PhD; 05/2024
 % quincyvanhoutum@gmail.com

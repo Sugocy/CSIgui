@@ -1,13 +1,12 @@
 setDomain=frequency;
 TestSomething;
 ReorderDim_Auto;
-Average;
 Apodization_Kspace;
+Average;
 FFT_Kspace;
 Apodization_FID=20;
 FFT;
 AutoPhase;
-Noise;
 PCA_Denoising;
 Combine;
 AutoPhase;

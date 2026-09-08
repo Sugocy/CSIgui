@@ -26,7 +26,7 @@ if nargin < 4 , loop = 0; end
 % Prepare variables
 fft_data = csi; sz = size(fft_data);
 
-%QH: Rough try/edit 12.2025
+%QH: wish of methodology 12.2025
 % % Shift zero-freq to center - if done - rewrite mri/mrs matching
 % for kk = 1:numel(dim), fft_data = ifftshift(fft_data, dim(kk)); end
 % 

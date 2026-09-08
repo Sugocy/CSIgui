@@ -1,4 +1,4 @@
-function files = dicomreadSiemens_getSeries(varargin)
+function [files, fp] = dicomreadSiemens_getSeries(varargin)
 % Given a single ima file. It will look into its directory to find
 % ima-files that are part of the scanning protocol. This script looks at
 % the filenames only and does not load any dicom-related information.
@@ -33,6 +33,9 @@ elseif nargin == 1
     end
 elseif nargin == 2
     fp = varargin{1}; fn = varargin{2};
+else
+    warning('dicomreadSiemens: incorrect input arguments, aborted.');
+    files = NaN; fp = NaN; return;
 end
 
 % Correct filepath

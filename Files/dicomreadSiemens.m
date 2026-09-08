@@ -67,8 +67,10 @@ for fni = 1:size(fn,2)
 
     % Read dicom file
     if numel(img) ~= 1
-        tmp = single(dicomread([fp fnt]));
-        if sum(size(tmp) == matrix_size([2 1])) == 2
+        tmp = single(dicomread([fp fnt])); 
+        doNewIMA = 0; if ndims(tmp) > 2, doNewIMA = 1; break; end
+        tmp_sz = size(tmp); % QH20260225 - IMA2DCM Siemens is fickle
+        if sum(tmp_sz(1:2) == matrix_size([2 1])) == 2
             img(:,:,fni) = single(dicomread([fp fnt]));
         else
             fprintf(['IMA-file image dimensions do not match matrix-size '...
@@ -76,9 +78,15 @@ for fni = 1:size(fn,2)
             fprintf('Image-data not loaded into memory.\n');
         end
     end
+
     
 end % End of file(s) for-loop.
 
+if doNewIMA % QH20260225 - IMA2DCM Siemens is fickle - new enhanced .dcm    
+    fprintf('Maybe enhance-Siemens-dcm!\n');
+    img = single(dicomread([fp fnt]));  
+    nfo = {dicominfo([fp fnt], 'UseDictionaryVR', true)};    
+end
 
 end
 

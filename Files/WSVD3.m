@@ -1,64 +1,62 @@
-function [spec, Q, W, A, scaleMatrix] = WSVD3(spec, noiseCov, method)
-% Whitened singular value decomposition to calculate weights for combining
-% multiple coil-channels in MR-data.
+function [spec, Q, W, A, scaleMatrix] = WSVD3(spec, noiseCov, method, refChan)
+% Whitened singular value decomposition to calculate weights and combine
+% multiple coil channels in MR-data. 
+%
+% Compatible with a single multi-channel spectrum, requires loops or  
+% cellfun to apply it to a volume. 
 %
 % This algorithm is based on the WSVD algorithm described in:
 % Rodgers et al., http://dx.doi.org/10.1002/mrm.22230
 %
-% Expected input data format: 
-%           spec     = [ nSamples  x nChannels ] x 1, minimum required
-%                      input argument.
-%           noiseCov = [ nChannels x nChannels ] x 1
+% Input: 
+%           spec     = [ nSamples  x nChannels ] x 1!
+%           noiseCov = [ nChannels x nChannels ] x 1!
 %                      or set to Nan to calculate it using the data itself
-%                      and still allow setting whitening method.
+%                      and still set the whitening method. If the noise
+%                      covariance matrix is calculated using the data 
+%                      itself, spectra are expected, not FID. A noise
+%                      vector is created using 1/8 of both tails of the 
+%                      spectrum, totaling 25% of the #samples.
 %           method   = Whitening (1, default), Cholesky (2), ZCA (3)
-%                      None (0, no whitening). If method equals (5), it
-%                      assumes the scaleMatrix is given but data has not
-%                      been noise-decorrelated.
-%                      The noiseCov variable is still required @ none:
+%                      None (0, no whitening). 
+%                      If method equals (5), it assumes the scaleMatrix is 
+%                      given but data has not been decorrelated. 
+%                      The noiseCov variable is still required @ (0, none):
 %                           If ZCA;         expect scaleMatrix,
 %                           If Cholesky;    expect noiseCov.
-%                       
-%
+%           refChan  = reference channel for scaling. First channel is the
+%                      default if not present.
+%                      
 % Output:
 %           spec = combined spectra
 %           Q    = quality of svd
 %           W    = weights per channel
 %           A    = amplitudes per channel
+%           scaleMatrix = calculated scale matrix, which can be used to
+%           combine a separate noise-data-set by the same scaling using
+%           wsvd combine method 5.
 %
-% Q. van Houtum, PhD.
+% Q. van Houtum, PhD. v12.2025
 % quincyvanhoutum@gmail.com
-%
 
-if nargin < 3, method = 1; end
+% Parse input arguments
+if nargin < 3, method = 1; end; if nargin < 4, refChan = 1; end
 
 % calculate noise-covariance matrix using data
 if nargin < 2 || sum(isnan(noiseCov(:))) == 1
-    noiseCov = csi_noisecov_usingdata(spec,2);
-    % if ~iscell(noiseCov), noiseCov = {noiseCov}; end
+    noiseCov = csi_noisecov_usingdata(spec,2);    
 end
 
 % Preperation % -------------------------------------------------------- %
 nCoils = size(spec,2);
-refChannel = 1; % Used for scaling, could be any of the channels.
-
+refChannel = refChan; % Used for scaling, could be any of the channels.
 
 % Whitening % ---------------------------------------------------------- %
 if method == 1 % Whitening
 
-    % % [V,D] = eig(A) returns diagonal matrix D of eigenvalues and matrix V 
-    % % whose columns are the corresponding right eigenvectors, 
-    % % so that A*V = V*D.
-    % [noiseVec, noiseVal] = eig(noiseCov);
-    % 
-    % % Scale spectra using eigen-values
-    % scaleMatrix = noiseVec * diag(sqrt(0.5)./sqrt(diag(noiseVal)));
-    % 
-    % % Scale spectra
-    % spec = spec * scaleMatrix;
-    
+    if ~iscell(noiseCov), noiseCov = {noiseCov}; end
     [spec, scaleMatrix] = ...
-        csi_decorrelate_noise_whitening(spec, 2, {noiseCov});
+        csi_decorrelate_noise_whitening(spec, 2, noiseCov);
     scaleMatrix = scaleMatrix{1};
     
 elseif method == 0 % none
@@ -73,16 +71,17 @@ elseif method == 3 % ZCA
     [spec, scaleMatrix] = csi_decorrelate_noise_zca(spec, 2, {noiseCov});    
     scaleMatrix = scaleMatrix{1};
     
-elseif method == 5
+elseif method == 5 % Scale matrix given, not applied yet.
     scaleMatrix = noiseCov; spec = spec * scaleMatrix;
+
 end
 
 
 % SVD % ---------------------------------------------------------------- %
-[u,s,v] = svd(spec,'econ');
+[u,s,v] = svd(spec,'econ'); % svdecon() is not faster anymore...
 
 % SVD Quality
-Q(1) = ((s(1,1)/norm(diag(s)))*sqrt(nCoils)-1)/(sqrt(nCoils)-1);
+Q = ( (s(1,1)/norm(diag(s))) * sqrt(nCoils)-1 ) / (sqrt(nCoils)-1);
 
 % Coil amplitudes
 A = v(:,1)'/scaleMatrix;
@@ -94,18 +93,15 @@ svdRescale = norm(A) * normalise(A(refChannel));
 A = A / svdRescale;
 
 % Calculate separate weights.
+if iscell(noiseCov), noiseCov = noiseCov{:}; end
 W = 0.5 * (noiseCov \ A') * conj(svdRescale) * svdRescale;
 
 % Calulate combination % ----------------------------------------------- %
 spec = u(:,1) * s(1,1) * svdRescale;
 
 
-
-
 function [val] = normalise(val)
-% Normalise a vector.
-val = val / norm(val);
-
+val = val / norm(val); % Normalise a vector.
 
 function noise_cov = csi_noisecov_usingdata(spec, chan_ind, noise_mask)
 % Returns a noise covariance matrix with respect to each channel for 
@@ -113,12 +109,12 @@ function noise_cov = csi_noisecov_usingdata(spec, chan_ind, noise_mask)
 %
 % output noise_cov = {nChan x nChan} x Spatial Dimensions ...
 %
-% !! If no noise_mask given - it will be calculated as 2x(1/6) of the
+% !! If no noise_mask given - it will be calculated as 2x(1/8) of the
 %                              start and end of the spectrum.
 
 dim = size(spec);
 if nargin < 3
-    nS = dim(1); half_nm_size = round(nS./6);
+    nS = dim(1); half_nm_size = round(nS./8);
     noise_mask = [1:half_nm_size (nS - half_nm_size + 1):nS];
 end
 

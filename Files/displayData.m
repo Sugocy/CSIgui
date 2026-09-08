@@ -19,7 +19,7 @@ if nargin < 5, opts = struct; end
 if nargin < 4, labels = csi.data.labels; end
 
 % Add color-scheme
-clr.main = [0 0 0]; clr.text_title = [0.8 0.8 0.8];
+clr.main = [0 0 0]; clr.text_title = [0.25 0.25 0.25];
 clr.hilight1 = [0.8 0 0]; clr.lines1 = [0 0 1]; 
 clr.grid = [0.4 0.4 0.4]; csi.clr = clr;
 
@@ -602,8 +602,8 @@ switch uans{2}
         % This removes large outliers by looking at the max value if 98% of
         % the data-distribution is included
         tmp = data(:); tmp(isnan(tmp)) = [];
-        [N, edges, bin] = histcounts(tmp(:));
-        bool = cumsum(N) <= 0.98*size(bin,1);
+        [N, edges] = histcounts(tmp(:));
+        bool = cumsum(N) <= 0.98 * numel(tmp(~isnan(tmp)));
         maxval = max(edges(bool));
         color_scale = [min(data(:)) maxval];                         
 end
@@ -960,7 +960,7 @@ for tabi = 1:plot_par.tabs_total % Loop each tab
     tgui.tabh{tmp_plotindex_tabs_cell{:}} = ...
         uitab(tgui.tabg, 'Title', int2str(tmp_plotindex_tabs),...
         'BackgroundColor', plot_par.colors.main,...
-        'ForegroundColor', plot_par.colors.grid);
+        'ForegroundColor', plot_par.colors.text_title);
 
     % Plot voxel grid
     % Input: target figure, target figure size, data dimensions, range and color.
@@ -1307,6 +1307,17 @@ tt_statistics.ClickedCallback = @toolbar_Statistics;
 tt_statistics.TooltipString = ...
     'Calculate statistics of plotted data.';
 
+% Current-plot Statistics
+tt_histcontrast = uipushtool(tb);
+tt_histcontrast_icon = imread('Images\histogram.png');
+tt_histcontrast_icon = imresize(tt_histcontrast_icon,[20,20]);
+tt_histcontrast_icon(tt_histcontrast_icon ==  max(tt_histcontrast_icon(:))) = ...
+    round(max(tt_histcontrast_icon(:))*0.94);
+tt_histcontrast.CData = tt_histcontrast_icon;
+tt_histcontrast.ClickedCallback = @toolbar_setHistContrast;
+tt_histcontrast.TooltipString = ...
+    'Calculate histogram optimized contrast.';
+
 % --- Executes on press of toolbar's save Figure button
 function toolbar_saveFigure(src, ~)
 % Save figure when clicking save button in toolbar.
@@ -1636,6 +1647,53 @@ for tabi = 1:numel(tgui.tabh)
         end
     end
 end
+
+% --- Execute histogram optimized contrast
+function toolbar_setHistContrast(src, ~)
+% Calculate the histogram optimized contrast value such that 90% of all
+% samples are included.
+%
+% TBD: the percentage to include could be variable for user
+
+% \\ GET: object handles for figure and tab-group
+figobj = src.Parent.Parent;
+tgui = guidata(figobj);
+
+if ~isfield(tgui, 'tabh'), return; end
+
+% \\ GET: data
+if ~isfield(tgui,'plot_par')
+    fprintf('Error: no plot-data stored in figure\n'); return; 
+end
+plot_par = tgui.plot_par;
+
+% \\ GET: Data
+ph = [tgui.plot_par.plotobj{:}]; data = cat(3,ph.CData);
+
+% \\ GET: new contrast value
+cval = contrastFromHist(data(:));
+new_clr_rng = [plot_par.clr_rng(1) cval];
+
+% Calculate new color-range table
+clr_map = plot_par.clr_map;
+clr_val = linspace(new_clr_rng(1),new_clr_rng(2),size(clr_map,1));      
+
+% Store into gui-data-obj
+tgui.plot_par.clr_val = clr_val; tgui.plot_par.clr_rng = new_clr_rng;            
+tgui.plot_par.clr_map = clr_map;
+
+% \\ ADJUST: axis colors
+ax = [plot_par.ax{:}];
+set(ax,'colormap', clr_map, 'clim', new_clr_rng);
+
+% Update GUI
+guidata(figobj, tgui)
+
+% Plot colorbar with new values.
+colorbarQ(clr_map, clr_val);
+
+guidata(figobj, tgui);
+
 
 % --- Hovering mouse over tab-maps axis showing map-value in titlebar
 function hoverMouse(hObj, ~)

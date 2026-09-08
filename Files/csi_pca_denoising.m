@@ -1,7 +1,7 @@
 function spec = csi_pca_denoising(spec, chan_ind, patch_size, svd_method)
 % For a more detailed explanation of this method see sources below.
 % 
-% Input:        volume of spectra (3D!), channel index, odd patch-size.
+% Input:        volume of spectra, channel index, odd patch-size.
 % Output:       volume of spectra PCA denoised.
 % 
 % Data will be reshaped to nSamples x nVoxels x nChan for calculations,
@@ -44,9 +44,7 @@ if nargin < 3, patch_size = 5; svd_method = 0; end
 if nargin < 4, svd_method = 1; end
 
 % Data dimensions
-dim = NaN(1,10); % This makes it compatible with Matlab <R2021
-for kk = 1:10, dim(kk) = size(spec,kk); end
-
+dim = arrayfun(@(x) size(spec, x), 1:ndims(spec));                          % For compatibilty with Matlab <R2021
 dim_spat = dim; dim_spat(chan_ind) = []; dim_spat(1) = [];
 
 % Reshape data nS x nVox x nCh % --------------------------------------- %
@@ -69,10 +67,12 @@ lin_ind = csi_pca_denoising_neighbourhoods(dim_spat, patch_size);
 psz = patch_size; 
 
 % Parallel Pool % ------------------------------------------------------ %
+% Multi-thread operations
 
 % mlyear = version('-release'); mlyear = str2double(mlyear(1:end-1));
 % parpoolName = 'Processes'; if mlyear <2023, parpoolName = 'local'; end
 
+fprintf('PCA Denoising: Initiating a parallel pool of workers.\n'); 
 p = gcp('nocreate'); 
 if isempty(p)    
     nCores = ceil(feature('numcores') .* 0.9);    
@@ -118,7 +118,7 @@ parfor chi = 1:dim(chan_ind)                % PARALLEL LOOP %
         denoised_patch = complex(denoised_patch(:,1:nS)',...
                                  denoised_patch(:,nS+1:end)');
         
-        % This is  wrong and flips the FID over the x-axis.
+        % Below is wrong and flips the FID over the x-axis.
         % denoised_patch = complex(denoised_patch(:,1:nS),...
         %                          denoised_patch(:,nS+1:end))';
 

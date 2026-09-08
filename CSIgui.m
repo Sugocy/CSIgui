@@ -4,7 +4,7 @@ function varargout = CSIgui(varargin)
 % "files" directory or via help in the GUI.
 %
 % Possible labels for input arguments:
-%            'data','list','csi','spec','image', 'mrs', 'labels', twix
+%            'data','list','csi','spec','image', 'mrs', 'labels', 'twix'
 %            {filepath}, {filepathi}
 % Input:
 % CSIgui(data, label);
@@ -101,7 +101,7 @@ loadBar(0.6, 'Processing input...');
 % Struct for input.
 inp = struct; label_list = {'data','list','csi','spec','image','labels',...
                             'mrs', 'filepath', 'filepathi', 'fp','fpi',...
-                            'twix'};
+                            'twix', 'memriptb'};
 for inpi = 2:2:size(varargin,2)
     % Find corresponding label for accepted input labels
     lab_ind = strcmpi(label_list, varargin{inpi}); 
@@ -620,12 +620,13 @@ else
         % Further processing as if user opened a file using the select file 
         % UI 
         [fp, fn, ext] = fileparts(gui.inp.filepathi{1});
-        ext = lower(ext);
-        
-     % 4. Data array, data struct or image array - etc.
+        ext = lower(ext);        
+
+     % 4. Data array, data struct or image array - etc.     
     else   
         ext = 'userinput'; 
         % See last elseif statement below processing different file types
+        
     end
 end
 
@@ -1013,7 +1014,7 @@ if ~isfield(gui,'inp'), CSI_Log({'No userinput available.'},{''}); return; end
 
                            % SOME INFORMATION %
 % Expected userinput labels: 
-% 'data','list','csi','spec','image','mrs','labels'
+% 'data','list','csi','spec','image','mrs','labels', 'memriptb'.
 % Filepath(i) labels are already excluded from processing here; 
 
 % Label DATA % ----------------------------------------------------- %
@@ -1114,7 +1115,7 @@ end
 % Label LABELS % --------------------------------------------------- %
 % Add dimension labels to the data structure.
 if isfield(gui.inp,'labels')
-    userInfo = 'Userinput: Saved labels for each index.';
+    userInfo = 'Saved labels for each index.';
 
     % Add the labels to the csi.data.labels field. Other random labels
     % will be discarded: see spec/csi as input labels.
@@ -1145,6 +1146,49 @@ if isfield(gui.inp, 'twix')
      
      % Pase succes
      succes = 1;
+end
+
+% MEMRI PTB Struct % ---------------------------------------------- %
+if isfield(gui.inp, 'memriptb')
+    userInfo = 'Parsed MeMRI-PTB data.';
+
+    % Add data from memri-struct
+    csi.data.raw = gui.inp.memriptb.data;
+    csi.data.labels = gui.inp.memriptb.labels;
+
+    % Add dimension info.
+    csi.data.dim = size(csi.data.raw);
+
+    % Add extension info.
+    csi.ext = '.spec_only'; csi.filename = 'MeMRI-PTB';
+
+    % Convert MeMRI-PTB NFO to CSIgui NFO.
+    nfo = gui.inp.memriptb.nfo; 
+    xaxis.nucleus = nfo.nucleus;
+    xaxis.tesla = nfo.fieldstrength;
+    xaxis.N = size(csi.data,1);
+    xaxis.BW = nfo.bandwidth;
+    xaxis.dwellTime = nfo.dwelltime;
+    xaxis.gyro = getGyro(nfo.nucleus);
+    xaxis.shift = 0;
+    xaxis.img = (xaxis.gyro * xaxis.tesla) .* 1e-6;    
+    csi.xaxis = xaxis; % Set to data.
+
+    % Save CSI data in app-data
+    setappdata(gui.CSIgui_main,'csi',csi);   
+
+    % Calculate xaxis from available data
+    CSI_2D_Scaling_Xaxis(gui.CSIgui_main,[],1); 
+
+    % Clear user info.
+    set(gui.listbox_CSIinfo, 'String', {});
+
+    % Update LOG
+    CSI_Log({'User input processed: '},{userInfo});
+    if isfield(gui.inp.memriptb, 'log'), CSI_Log(gui.inp.memriptb.log); end
+
+    % Pase succes
+    succes = 1;
 end
 
 % --- Open multiple files
@@ -2803,6 +2847,11 @@ function button_CSI_Apodization_Kspace_Callback(~, ~, gui, backup)
 % Uses csi_apodization3D();
 if nargin < 4, backup = gui.checkbox_backup.Value; end
 
+
+
+
+
+
 % BACKUP + APPDATA % --------------------------------- %
 
 % Check data domain
@@ -2831,6 +2880,28 @@ if isempty(kspc_dim)
     if isempty(kspc_dim), return; end
     kspc_dim = str2double(strsplit(kspc_dim{1},' '));
 end   
+
+
+uans = getInput({'popup'}, {'Apodization filter or correction:'}, {{'Correct', 'Filter'}});
+if isempty(uans), return; end
+
+if strcmp('Correct', uans{1}) 
+
+    % Quick Dirty TMP - want to have apodizaton correction here - should be
+    % updated.
+  % Required input  
+  % ind_spat = findLabels(csi.data.labels, {'kx', 'ky', 'kz'});
+  ind_aver = findLabels(csi.data.labels, {'aver'});
+  if isnan(ind_aver), ind_aver = numel(csi.data.labels) + 1; end
+
+  % Apply hamming correction
+  csi.data.raw = hamming_correction(csi.data.raw, kspc_dim, ind_aver);
+    
+  % Update GUI
+  setappdata(gui.CSIgui_main, 'csi', csi);
+
+else
+
 
 % Ask window type
 uans = getUserInput_Popup({'Apodization filter-window:',...
@@ -2876,6 +2947,8 @@ else
         {kspc_dim});
 end
  
+end
+
 % --- Executes on button press in button_CSI_Apodization_FID.
 function button_CSI_Apodization_FID_Callback(~, ~, gui, backup)
 % Apply apodization to all spectra. Multiple methods are available:
@@ -4199,6 +4272,7 @@ data = csi.data.raw;
 
 % Get peak of interest - (data of interest; doi)
 [doi, doi_axis] = CSI_getDataAtPeak(data, csi.xaxis);
+doi = CSI_getUnit_data(doi, gui);
 if isnan(doi), CSI_Log({'Aborted FA dynamic.'},{''}); return; end
 
 % ----------------------------- %
@@ -6427,8 +6501,13 @@ end
 [csi.data.raw, permv, szr] = csi_combine_reshape(csi.data.raw, chan_ind);
 
 % iFFT to FID
-CSI_Log({'Roemer:'},{'Converting data to time domain (iFFT).'});
-fid = csi_ifft(csi.data.raw);
+domain = CSI_getDomain(gui); doFFT = 0;
+if strcmp(domain, 'freq')
+    CSI_Log({'Roemer:'},{'Converting data to time domain (iFFT).'});
+    fid = csi_ifft(csi.data.raw); doFFT = 1;
+else
+    fid = csi.data.raw;
+end
 
 % Sensitivity Maps
 sens_maps = CSI_Sensitivity_Maps(fid, chan_ind);
@@ -6462,9 +6541,16 @@ CSI_Log({'Roemer:'},{'Combined all channels using calculated weights.'});
 
 % Reshape to original and store data
 fid = csi_combine_reshape_revert(fid', permv, szr);
-CSI_Log({'Roemer:'},{'Converting data to frequency-domain (FFT).'});
-csi.data.raw = csi_fft(fid);
+
+% Do FFT  if iFFT before
+if doFFT
+    CSI_Log({'Roemer:'},{'Converting data to frequency-domain (FFT).'});
+    csi.data.raw = csi_fft(fid);
+else
+    csi.data.raw = fid;
+end
 csi.data.dim = size(csi.data.raw);
+
 
 % Clean Up % --------------------------------------------------------- %
 setappdata(gui.CSIgui_main, 'csi', csi);
@@ -13004,7 +13090,7 @@ if strcmp(csi.ext ,'spar') || strcmp(csi.ext ,'sdat')
 end
 
 % READ DAT-Header (Siemens/TWIX) -------------------------------- %
-if isfield(csi, 'twix') && ~isfield(csi, 'xaxis')
+if isfield(csi, 'twix') && (isfield(csi,'xaxis') && ~isfield(csi.xaxis, 'BW')) || (isfield(csi, 'twix') && ~isfield(csi,'xaxis'))
     % Nucleus
     xaxis.nucleus = csi.twix.Config.Nucleus;
     
@@ -13056,30 +13142,31 @@ if isfield(csi, 'twix') && ~isfield(csi, 'xaxis')
     end
     
     switch xaxis.nucleus 
-        case '1H',  xaxis.gyro = 42.57747892*10^6;
-        case '2H',  xaxis.gyro = 6.5359*10^6;
-        case '31P', xaxis.gyro = 17.235*10^6;
-        case '23Na',xaxis.gyro = 11.262*10^6;
-        case '19F', xaxis.gryo = 40.052*10^6;
-        otherwise,  xaxis.gyro = 42.57747892*10^6;
+        case '1H',   xaxis.gyro = 42.57747892*10^6;
+        case '2H',   xaxis.gyro = 6.5359*10^6;
+        case '31P',  xaxis.gyro = 17.235*10^6;
+        case '23Na', xaxis.gyro = 11.262*10^6;
+        case '19F',  xaxis.gryo = 40.052*10^6;
+        otherwise,   xaxis.gyro = 42.57747892*10^6;
     end 
+  
+    % Get imaging frequency is available  
+    try
+        vals = getFieldValues(csi.twix, 'Frequency', 0);           
+        vals(cellfun(@isempty, vals)) = [];
+        ind = ~cellfun(@ischar, vals);
+        vals = cellfun(@(x) double(x), vals);
+        vals = vals(ind); vals = unique(vals);   
+        if numel(vals) > 1, vals = mode(vals); end        
+    catch
+        vals = 0;
+    end       
 
-    % QH022026: Fix this when non-doubles want to combine to matrix...
-    % Fix this using twix-nfo parsing script.
-    %
-    % Get imaging frequency    
-    % vals = getFieldValues(csi.twix, 'Frequency', 0);           
-    % vals(cellfun(@isempty, vals)) = [];
-    % ind = ~cellfun(@ischar, vals);
-    % vals = cellfun(@(x) double(x), vals);
-    % vals = vals(ind);vals = unique(vals);
-    % 
-    % if numel(vals) > 1, vals = mode(vals); end
-    % if vals ~= 0
-    %     xaxis.trans = vals;
-    % else
-    xaxis.trans = xaxis.tesla * xaxis.gyro;    
-    % end
+    % Set transmit frequency by hdr or via calculation
+    if vals ~= 0, xaxis.trans = xaxis.tesla * xaxis.gyro;    
+    else,         xaxis.trans = vals; 
+    end
+
 end
 
 % USER INPUT % ------------------------------------------ %
@@ -14955,7 +15042,7 @@ for kk = 1:numel(noisevec)
     % Fix string for #decimals plot.
     [nZeros, acc] = numzeros(noisestd);
     if nZeros <= 0 || nZeros == acc
-        txtval = strip(sprintf('%6.2f', val));    
+        txtval = strip(sprintf('%6.2f', noisestd));    
     else
         prefix = '0'; if nZeros >= 9, prefix = ''; end
         txtval = sprintf('%3.3fe-%s%i', ...
@@ -16309,17 +16396,19 @@ end
 
 % Get TR, T1, Zero, Parallel - 
 ele = {'popup', 'edit', 'edit', 'edit', 'edit', 'edit', 'popup',...
-       'popup', 'popup', 'popup', 'popup', 'edit'};
+       'popup', 'popup', 'popup', 'popup', 'edit', 'popup'};
 qry = {'TR Index:', 'Give a TR range [s]:',...
        'Initial T1 [s]:', 'T1 boundary [s]:'...
        'Initial FA [deg]:','FA Boundary [deg]:', ...
        'Add S(0) = 0:', 'Extend TR by copying S(end): ',...
        'Double fit cycle', 'Save data:', 'Display data:',...
-       'M0-Boundary scaling:'};
+       'M0-Boundary scaling:',...
+       'Use a mask for T1 in second iteration: '};
 opt = {flip(csi.data.labels), num2str(TR, '%2.2f '), ...
       '8.9', '8.8999 8.9001', '20', '1 90', {'Yes', 'No'},...
       {'No', 'Once','Twice', 'Thrice'},...
-      {'Yes', 'No'}, {'Yes', 'No'}, {'Yes', 'No'}, '0.25 2'};
+      {'Yes', 'No'}, {'Yes', 'No'}, {'Yes', 'No'}, '0.25 2',...
+      {'Yes', 'No'}};
 uans = getInput(ele, qry, opt, 'Fit FA-maps');
 if isempty(uans), return; end
 
@@ -16362,6 +16451,9 @@ if strcmp(uans{11},'Yes'), doDisp = 1; else, doDisp = 0; end
 % UANS - M0-boundaries
 M0_boundaryScaling = sort(str2double(strsplit(uans{12})));
 
+% UAND - Mask use for T1
+if strcmp(uans{11},'Yes'), doMask = 1; else, doMask = 0; end
+
 % Prepare FIT loop % ------------------------------------------- %
 
 % Add zero to TR if enabled
@@ -16398,7 +16490,7 @@ ind_full = arrayfun(@(x) 1:x, size(csi.data.raw), 'UniformOutput', false);
 ind_full(ind_spat) = {0};
 
 % Double iteration value
-if doDouble, double_iter = 2; else, double_iter = 1; end
+if doDouble == 1, double_iter = 2; elseif doDouble == 2, double_iter = 3; else, double_iter = 1; end
 % fit_par_di = cell(1,double_iter);
 
 % CSI-fitting model: PAR(1) = FA, PAR(2) = T1 and PAR(3) = M0.
@@ -16408,6 +16500,24 @@ csi_model = @(PAR, TR) PAR(3) * (1-exp(-TR./PAR(2))).*sind(PAR(1))./ ...
 % Fit twice - using first calculated T1 average and FA for initial fit
 % parameters.
 
+if doMask % Get mask data
+    if isfield(csi.data, 'voxelmask')
+        mask = csi.data.voxelmask;        
+        szm = size(mask); indc = cell(1,numel(szm));
+        for kk = 1:numel(szm)
+            isSpat = find(ind_spat == kk);
+            if sum(isSpat) >= 1, indc{kk} = 1:szm(kk);
+            else,                indc{kk} = 1;
+            end
+        end        
+    else
+        doMask = 0; CSI_Log({'Mask not found thus not applied to T1. '}, ...
+                            {'Create a mask prior to B1 calculations!'})
+    end
+    mask = mask(indc{:});
+end
+
+
 for di = 1:double_iter
         
     if di == 1 % Initiate output-var
@@ -16415,17 +16525,22 @@ for di = 1:double_iter
         fit_par = NaN(ind_spat_sz_c{:}, 3);         
         rsq = NaN(1,ind_spat_sz_c{:}); 
         confint = NaN(ind_spat_sz_c{:}, 3, 2);               
-        M0bound = [NaN NaN]; opts = cell(ind_spat_sz_c{:}, double_iter);
+        opts = cell(ind_spat_sz_c{:}, double_iter);
         output = cell(ind_spat_sz_c{:}, double_iter);  
     end
     
     % @Second iteration: Set new boundaries, get fitted FA/T1.
-    if doDouble && di == 2 
+    if doDouble == 1 && di == 2 
         FA = fit_par(:,:,:,1); T1 = fit_par(:,:,:,2); 
-        T1init = mean(T1(:)); T1std = std(T1(:)); fac = 0.01;
+
+        % Use mask to evaluate T1 for second fit iteration
+        if doMask, T1 = T1(squeeze(mask)); end
+                    
+        T1init = mean(T1(:)); T1std = std(T1(:)); fac = 0.01;        
         T1bound = T1init + [-fac*T1std +fac*T1std];
         FAinit = 'Voxel dependent using first fit-iteration FA.';
     end
+   
     
     % Display fit-variable limits   
     CSI_Log({''},{''});
@@ -16453,7 +16568,7 @@ for di = 1:double_iter
         end
         
         % Progress bar
-        loadBar(kk./size(voi,2), 'Fitting voxels...');
+        % loadBar(kk./size(voi,2), 'Fitting voxels...');
 
         % Use index-lookup to get voxel-data
         voitmp = num2cell(voi(:,kk)); ind_full(ind_spat) = voitmp;
@@ -16461,11 +16576,12 @@ for di = 1:double_iter
         % Convert data to double
         spoi = squeeze(double(csi.data.raw(ind_full{:})));
         
-        %  Peak Value
-        ydat = max(real(spoi),[],1);
+        %  Peak Value (at unit of interest)
+        spoi = CSI_getUnit_data(spoi, gui);
+        ydat = max(spoi,[],1); 
         
         % lsqcurvefit properties
-        opt = optimoptions(@lsqcurvefit,'Display', 'None', ...
+        opt = optimoptions(@lsqcurvefit, 'Display', 'None', ...
             'TolFun', 1e-18, 'TolX', 1e-18, ...
             'MaxFunEvals', 600, 'MaxIter', 600);
 
@@ -16482,12 +16598,15 @@ for di = 1:double_iter
         end
         
         % Get fitted FA from first iteration if second iteration
-        if doDouble && di == 2, FAinit = FA(voitmp{:}); end
+        if (doDouble == 1 && di == 2) ...
+                || (doDouble == 2 && di == 3), FAinit = FA(voitmp{:}); end
         
         % Initial M0
+        if di ~= 3
         M0init = max(yval) .* ...
             (1- (exp(-TR(end-doExtendVal)./T1init).*cosd(FAinit))) ./ ...
             (sind(FAinit).*( 1-exp(-TR(end-doExtendVal)./T1init)));
+        end
         M0bound  = M0init .* M0_boundaryScaling;
 
     
@@ -17048,7 +17167,7 @@ end
 
 % Save it.
 try 
-    save([fp fn ext], 'csi');
+    save([fp fn ext], 'csi', '-v7.3'); % MATLAB bitch ... why not give an error if 7 doenst work? Why just say cant do that bye and keep executing? WTF 
 catch err
     CSI_Log({'Failed saving data via version 7. Switching to v7.3.'},...
             {'Expect longer data-export times'});
