@@ -5,12 +5,14 @@ function [csi, mri, conv, log, gui, success] = csigui_parse_mat(fp, fn, gui)
 
 % --- Check mat-file integrety for CSIgui  
 mat_cont = whos('-file',[fp '\' fn '.mat']); format_old = 0; format_new = 0;
+format_memri = 0;
 if strcmp(mat_cont(1).name,'csigui'),  format_old = 1;
 elseif strcmp(mat_cont(1).name,'csi'), format_new = 1;
+elseif strcmp(mat_cont(1).name, 'memri'), format_memri = 1;
 end
 
 success = 1; csi = nan; mri = csi; conv = csi; log = nan;
-if (format_old + format_new) == 0
+if (format_old + format_new + format_memri) == 0
     success = 0; 
     CSI_Log(...
     {'Incorrect mat-file. Use by CSIgui generated mat-file.',...
@@ -27,6 +29,35 @@ if format_old
 elseif format_new
     inp = load([fp '\' fn '.mat'], 'csi');
     csi = inp.csi; clear inp;
+elseif format_memri
+    inp = load([fp '\' fn '.mat'], 'memri');
+    
+    % Add data from memri-struct
+    csi.data.raw = inp.memriptb.data;
+    csi.data.labels = inp.memriptb.labels;
+
+    % Add dimension info.
+    csi.data.dim = size(csi.data.raw);
+
+    % Add extension info.
+    csi.ext = '.spec_only'; csi.filename = 'MeMRI-PTB';
+
+    % Convert MeMRI-PTB NFO to CSIgui NFO.
+    nfo = inp.memriptb.nfo; xaxis.nucleus = nfo.nucleus;
+    xaxis.tesla = nfo.fieldstrength; xaxis.N = size(csi.data,1);
+    xaxis.BW = nfo.bandwidth;
+    if isfield(nfo, 'dwelltime')
+        xaxis.dwellTime = nfo.dwelltime;
+    else
+        xaxis.dwellTime = 1./xaxis.BW;
+    end
+    xaxis.gyro = getGyro(nfo.nucleus);
+    xaxis.shift = 0;
+    xaxis.img = (xaxis.gyro * xaxis.tesla) .* 1e-6;    
+    csi.xaxis = xaxis; % Set to data.
+
+    conv = nan; mri = nan; log = inp.memriptb.log;
+
 end
 
              

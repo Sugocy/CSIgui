@@ -996,8 +996,10 @@ if isstruct(conv), setappdata(gui.CSIgui_main,'conv', conv); end
 
 % Update log-data
 % CSI_Log(log'); 
+if iscell(log)
 gui.listbox_CSIinfo.String = ...
     cat(1, gui.listbox_CSIinfo.String,{''}, log{:});
+end
 CSI_Log({'Log-data imported.'},{'See below.'});
 
       
@@ -1168,14 +1170,18 @@ if isfield(gui.inp, 'memriptb')
     xaxis.tesla = nfo.fieldstrength;
     xaxis.N = size(csi.data,1);
     xaxis.BW = nfo.bandwidth;
-    xaxis.dwellTime = nfo.dwelltime;
+    if isfield(nfo, 'dwelltime')
+        xaxis.dwellTime = nfo.dwelltime;
+    else
+        xaxis.dwellTime = 1./xaxis.BW;
+    end
     xaxis.gyro = getGyro(nfo.nucleus);
     xaxis.shift = 0;
     xaxis.img = (xaxis.gyro * xaxis.tesla) .* 1e-6;    
     csi.xaxis = xaxis; % Set to data.
 
     % Save CSI data in app-data
-    setappdata(gui.CSIgui_main,'csi',csi);   
+    setappdata(gui.CSIgui_main,'csi', csi);   
 
     % Calculate xaxis from available data
     CSI_2D_Scaling_Xaxis(gui.CSIgui_main,[],1); 
@@ -1278,11 +1284,13 @@ switch ext
                 data = tmp; data_sz = size(data);
                 file_dim = numel(size(tmp))+1;                
             else
-                if (data_sz == size(tmp))
+                if isequal(data_sz, size(tmp))
                     data = cat(file_dim,data,tmp);
                 else
                     CSI_Log({'Aborting, data dimensions between'},...
                             {'files do not agree.'});
+                    CSI_Log({'Data size in memory: '}, {data_sz});
+                    CSI_Log({'File size:'}, {size(tmp)});
                     success = 0;
                     return;
                 end
@@ -3511,9 +3519,15 @@ csi = getappdata(gui.CSIgui_main,'csi');
 % Get labels
 old_labels = csi.data.labels; 
 
+% Safety for empty labels from other software-versions .dat-files
+empty_ind = cellfun(@isempty,csi.data.labels); tmplabels = csi.data.labels; 
+if sum(empty_ind) > 0
+    tmplabels(empty_ind) = {'empty'}; old_labels = tmplabels;
+end
+
 % Allow editing of labels by user
 uans = getUserInput({'Change labels of each index:'},...
-                    {strjoin(csi.data.labels,' ')});
+                    {strjoin(tmplabels,' ')});
 if isempty(uans),CSI_Log({'Skipped label change.'},{''}); return; end
 
 % Split the new labels.
@@ -16255,17 +16269,27 @@ if ~isequal(sz_data(2:end), sz_noise(2:end))
 
     % BIG ERROR HERE - IF SQUEEZE(NOISE) but ~SQUEEZE(DATA)
 
+
     % Spatial and channel indexes
     lab_spat = {'kx','ky','kz', 'x', 'y', 'z'};
     ind_spat = csi_findDimLabel(csi.data.labels,lab_spat);
     ind_spat(isnan(ind_spat)) = [];
     ind_chan = csi_findDimLabel(csi.data.labels, {'chan'});  
     
+    if isfield(csi.data.noise, 'labels')
+        ind_spat_noise = findLabels(csi.data.noise.labels, lab_spat);
+        ind_spat_noise(isnan(ind_spat_noise)) = [];
+    else
+        ind_spat_noise = Nan;
+    end
+
     % Booleans
     doInterpolate = 1; 
-    if isequal(sz_data(ind_spat), sz_noise(ind_spat))
+    if ~isempty(ind_spat_noise) && ...
+            isequal(sz_data(ind_spat), sz_noise(ind_spat))
         doInterpolate = 0; 
     end                
+    
     doCombine = 0; 
     if ~isnan(ind_chan) && ind_chan <= numel(sz_noise) && ...
             sz_noise(ind_chan) ~= 1
@@ -16396,19 +16420,21 @@ end
 
 % Get TR, T1, Zero, Parallel - 
 ele = {'popup', 'edit', 'edit', 'edit', 'edit', 'edit', 'popup',...
-       'popup', 'popup', 'popup', 'popup', 'edit', 'popup'};
+       'popup', 'popup', 'popup', 'popup', 'edit', 'popup', 'popup'};
 qry = {'TR Index:', 'Give a TR range [s]:',...
        'Initial T1 [s]:', 'T1 boundary [s]:'...
        'Initial FA [deg]:','FA Boundary [deg]:', ...
        'Add S(0) = 0:', 'Extend TR by copying S(end): ',...
        'Double fit cycle', 'Save data:', 'Display data:',...
        'M0-Boundary scaling:',...
-       'Use a mask for T1 in second iteration: '};
+       'Use a mask for T1 in second iteration: ',...
+       'Exclude T1-values equal to boundaries i.e. limits:'};
 opt = {flip(csi.data.labels), num2str(TR, '%2.2f '), ...
       '8.9', '8.8999 8.9001', '20', '1 90', {'Yes', 'No'},...
       {'No', 'Once','Twice', 'Thrice'},...
       {'Yes', 'No'}, {'Yes', 'No'}, {'Yes', 'No'}, '0.25 2',...
-      {'Yes', 'No'}};
+      {'Yes', 'No'},...
+      {'Yes', 'No'}}; 
 uans = getInput(ele, qry, opt, 'Fit FA-maps');
 if isempty(uans), return; end
 
@@ -16452,7 +16478,10 @@ if strcmp(uans{11},'Yes'), doDisp = 1; else, doDisp = 0; end
 M0_boundaryScaling = sort(str2double(strsplit(uans{12})));
 
 % UAND - Mask use for T1
-if strcmp(uans{11},'Yes'), doMask = 1; else, doMask = 0; end
+if strcmp(uans{13},'Yes'), doMask = 1; else, doMask = 0; end
+
+% UAND - Exclude updated initial T1 == T1limits
+if strcmp(uans{14}, 'Yes'), doExcludeLim = 1; else, doExcludeLim = 0; end
 
 % Prepare FIT loop % ------------------------------------------- %
 
@@ -16485,9 +16514,14 @@ csi.data.raw = permute(csi.data.raw, permv);
 
 % Create voxel index for loop
 vec = arrayfun(@(x) 1:x, sz(ind_spat), 'UniformOutput', false);
-voi = allCombinations(vec);
-ind_full = arrayfun(@(x) 1:x, size(csi.data.raw), 'UniformOutput', false);
-ind_full(ind_spat) = {0};
+if isempty(vec)
+    voi = 1; ind_spat = 1;
+    ind_full = {1:size(csi.data.raw,1), 1:size(csi.data.raw,2)}; 
+else 
+    voi = allCombinations(vec);
+    ind_full = arrayfun(@(x) 1:x, size(csi.data.raw), 'UniformOutput', false);
+    ind_full(ind_spat) = {0};
+end
 
 % Double iteration value
 if doDouble == 1, double_iter = 2; elseif doDouble == 2, double_iter = 3; else, double_iter = 1; end
@@ -16510,11 +16544,12 @@ if doMask % Get mask data
             else,                indc{kk} = 1;
             end
         end        
+
+        mask = mask(indc{:});
     else
         doMask = 0; CSI_Log({'Mask not found thus not applied to T1. '}, ...
-                            {'Create a mask prior to B1 calculations!'})
-    end
-    mask = mask(indc{:});
+                            {'Create a mask prior to B1 calculations!'});
+    end    
 end
 
 
@@ -16529,13 +16564,32 @@ for di = 1:double_iter
         output = cell(ind_spat_sz_c{:}, double_iter);  
     end
     
-    % @Second iteration: Set new boundaries, get fitted FA/T1.
+    % Log cosmetics to emphasise start a new model-iteration 
+    CSI_Log({''},{''});
+    CSI_Log({'% ----------------------------------- %'},{''});
+
+    % @Second modelling-iteration: Set new boundaries, get fitted FA/T1.
     if doDouble == 1 && di == 2 
+        % FA and T1 from first modeling iteration
         FA = fit_par(:,:,:,1); T1 = fit_par(:,:,:,2); 
 
         % Use mask to evaluate T1 for second fit iteration
-        if doMask, T1 = T1(squeeze(mask)); end
+        T1msgMask = 'No mask applied. ';
+        if doMask 
+            T1 = T1(squeeze(mask)); 
+            T1msgMask = 'Mask applied. ';
+        end
+
+        % Exclude values exactly on limit.
+        T1msgExcl = 'No other T1-values excluded.';
+        if doExcludeLim
+            T1 = T1(T1 ~= lb(2)); T1 = T1(T1 ~= ub(2)); 
+            T1msgExcl = 'Excluded T1-limits for initial T1 calculations.';
+        end
                     
+        CSI_Log({'Updating initial-T1: '}, {[T1msgMask T1msgExcl]});
+
+        % Calculate mean T1 and updated bounds (10%)
         T1init = mean(T1(:)); T1std = std(T1(:)); fac = 0.01;        
         T1bound = T1init + [-fac*T1std +fac*T1std];
         FAinit = 'Voxel dependent using first fit-iteration FA.';
@@ -16543,10 +16597,9 @@ for di = 1:double_iter
    
     
     % Display fit-variable limits   
-    CSI_Log({''},{''});
-    CSI_Log({'% ----------------------------------- %'},{''});
     CSI_Log({'M0:','M0-Boundary scaling:'},...
             {'Voxel and T1/FA dependent.', M0_boundaryScaling});
+
     CSI_Log({'TR:', 'FA-Initial:','FA-boundary:',...
                     'T1-Initial:', 'T1-boundary:', },...
             {TR, FAinit, FAbound, T1init, T1bound});    
@@ -19109,7 +19162,7 @@ end
 
 
 % Last safety check
-if sum(msz(2:end) ~= dsz(2:end))
+if ~isequal(msz(2:end),dsz(2:end))
     mask = zeros(dsz);
     CSI_Log({'Mask conversion error.'},{'Mask set to empty.'});        
 end

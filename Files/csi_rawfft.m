@@ -43,7 +43,6 @@ shift_val = ceil( ( sz(dim) ./ 2 ) + 1 );
 % This adds one additional shift step compared to fftshift (even only).
 % [1 2 3 4 5 6] circshift: [ 3 4 5 6 1 2 ]
 %               fftshift:  [ 4 5 6 1 2 3 ]
-% Was this smart? --> 0.5 voxel shift vs. 1 voxel shift.
 
 % NFO output
 fprintf('K-space Matrix: %i x %i x %i.\n', sz(dim));
