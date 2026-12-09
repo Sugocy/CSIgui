@@ -34,6 +34,10 @@ if nargout
     % [varargout{1:nargout}] = gui_mainfcn(gui_State, varargin{1}); Ori
     [varargout{1:nargout}] = gui_mainfcn(gui_State, varargin{:});
 else
+    % GUIDe not supported in 2026 - however shadow color used for some UI
+    % components. Future release might remove the option - for now we do
+    % not bother the user with MATLAB's quirks.
+    warning('off', 'MATLAB:Uipanel:UnsupportedProperty');
     gui_mainfcn(gui_State, varargin{:});
 end
 % End initialization code - DO NOT EDIT
@@ -52,7 +56,7 @@ fpn_csigui = mfilename('fullpath'); froot = fileparts([fpn_csigui '.m']);
 % Add CSIgui path to Matlab path-root.
 if exist([froot '\Files'],'dir') == 7
     addpath(froot); addpath([froot '\Files']); addpath([froot '\Images']);
-    savepath;
+    % savepath;
 else
     % Disable this when compiling to executable. 
     warndlg('Missing directory "File" in CSIgui root.', 'CSIgui - error');
@@ -67,7 +71,7 @@ gui.output = hObject;
 id = strrep(strjoin(string(datevec(datetime("now"))),''),'.','');
 gui.ID = sprintf('%s', id);
 % Define CSIgui version here.
-gui.version = '2.2';
+gui.version = '2.5';
 
 
 %% Add menu-bar
@@ -76,7 +80,7 @@ loadBar(0.1, 'Creating menubar...');
 gui = CSIgui_menubar_Set(gui);
 
 loadBar(0.3, 'Executing JavaScript...');
-gui = CSIgui_menubar_javaScript(gui);
+gui = CSIgui_menubar_tooltip(gui);
 
 % Update gui structure
 guidata(hObject, gui);
@@ -383,57 +387,95 @@ gui.menubar.About.github = ...
 end
 
 % --- Executes at launch
-function gui = CSIgui_menubar_javaScript(gui)
+function gui = CSIgui_menubar_tooltip(gui)
 % Sets tooltips to menu-bar entries.
 
-% ----------- %%% Some Jave Menu ToolTip String Magic %%% -------------- %
+% ----------- %%% Some Java Menu ToolTip String Magic %%% -------------- %
+% MATLAB 2025b lost JavaFrame of uimenu, thus a check is required to run it
+% either by the legacy java method or using the new uimenu its tooltip
+% parameter.
+
+% Menu bar names and corresponding tooltip strings - library cell-list 
+% matching menu-name indexes with menu-tip indexes.
+menu_name = {'Color Scaling', 'Axis Scaling','Noise',...
+    'Set Domain', 'Snap Window', 'Umbrella'};
+menu_tip = {...
+    ['Set spectra color scaling in 2D MRSI plot relative to ',... 
+    'maximum per slice, volume or as static (e.g. single color), '...
+    'from the full or within the displayed x-axis window. '...
+    'Umbrella includes higher order indexes.'],...
+    ['Scale the spectra y-axis in 2D MRSI plot to the maximum '...
+    'per voxel, slice or volume, '...
+    'from the full or within the displayed x-axis window. '...
+    'Umbrella includes higher order indexes. ' ...
+    'Enable/Disable grid within voxels in the 2D MRSI plot.'],...
+    ['View noise data from list/data file. Use the show '...
+    'CSI-button or plot in menu > CSI to display. ' ...
+    'To revert back to the original data, click here again.'], ...
+    'Set data domain of MRSI data to frequency or time.',...
+    'Toggle slider-window to snap to the CSI-2D plot-window.',...
+    ['Span over the current slice data including all higher dimensions'...
+    ' to evaluate the limits.']};
+
+
+% MATLAB version
+v = version('-release'); matlabYear = str2double(v(1:4)); 
+
+if matlabYear >= 2025 
+    % Use uimenu tooltip parameter available since 2025a
+    
+    % Native MATLAB implementation (R2025a onwards)
+    hMenus = findall(gui.CSIgui_main, 'Type', 'uimenu');
+
+    for kk = 1:numel(hMenus)
+        % Check current hMenu object label for match in menu-names
+        menuText = get(hMenus(kk), 'Label');
+        ind = find(contains(menu_name, menuText), 1);
+
+        % Set tooltip using library menu-tip
+        if ~isempty(ind)
+            set(hMenus(kk), 'Tooltip', menu_tip{ind});
+        end
+    end
+
+else
+    % Use legacy java frame code
+    gui = CSIgui_menubar_tooltip_java(gui, menu_name, menu_tip);
+
+end
+
+function gui = CSIgui_menubar_tooltip_java(gui, menu_name, menu_tip)
+% Uses JavaFrame to enable tooltip strings in the menubar
+
 try
     % Flush java.
     drawnow; pause(0.015); 
     % Surpress obsolete function message
     warning('off', 'all');
-    
+
     % Get figure java frame
-    jFrame = get(handle(gui.CSIgui_main),'JavaFrame');
+    jFrame = get(handle(gui.CSIgui_main), 'JavaFrame');
     % Get menubar component
     jMenuBar = jFrame.fHG2Client.getMenuBar; 
-    
+
     % Get CSI menubar; java starts at zero, 3-1 = 2;
     jMRSI = jMenuBar.getComponent(1); % CSI menu 
-    
+
     % Check if right component
     if strcmp(jMRSI.getText,'MRSI')
         % Click once to open the menu 
         jMRSI.doClick;  pause(0.015); 
-        
-        menu_name = {'Color Scaling', 'Axis Scaling','Noise',...
-            'Set Domain', 'Snap Window', 'Umbrella'};
-        menu_tip = {...
-     ['Set spectra color scaling in 2D MRSI plot relative to ',... 
-      'maximum per slice, volume or as static (e.g. single color), '...
-      'from the full or within the displayed x-axis window. '...
-      'Umbrella includes higher order indexes.'],...
-      ['Scale the spectra y-axis in 2D MRSI plot to the maximum '...
-      'per voxel, slice or volume, '...
-      'from the full or within the displayed x-axis window. '...
-      'Umbrella includes higher order indexes. ' ...
-      'Enable/Disable grid within voxels in the 2D MRSI plot.'],...
-     ['View noise data from list/data file. Use the show '...
-      'CSI-button or plot in menu > CSI to display. ' ...
-      'To revert back to the original data, click here again.'], ...
-      'Set data domain of MRSI data to frequency or time.',...
-      'DEV: Enable/disable slider-window to snap to the CSI-2D plot-window.'};
-        
+     
         nMenus = size(fieldnames(gui.menubar.MRSI),1)-1; % Remove main CSI
         for kk = 0:nMenus-1 % Start indexing @ zero - Matlab vs Java.
             jtmp = jMRSI.getMenuComponent(kk);
             jtmp_str = jtmp.toString;
             dot_loc = strfind(jtmp_str, '.');
-            % 6    12    53    68  ... % seperator
+            % 6    12    53    68  ... % separator
             % 4    14    17    22  ... % MenuItem
-            
+
             % Safety to skip specific menu items without getText such
-            % as seperators.
+            % as separators.
             if dot_loc(1) ~= 6
                 jtmp_name = jtmp.getText;
                 loc = contains(menu_name, char(jtmp_name));
@@ -442,15 +484,17 @@ try
                     jtmp.setToolTipText(menu_tip{ind});
                 end
             end
-          
+
         end    
     end
-    
     warning('on', 'all'); % Enable warnings again
+
 catch err
     fprintf('Jave Menubar setToolTipText error: %s', err.message);
-    save(join([string(datetime('now','format', 'HHmmSS')) '_JavaError.mat'],''),  'err');
+    save(join([string(datetime('now','format', 'HHmmSS')) ...
+        '_JavaError.mat'],''),  'err');
 end
+
 
 % --- Outputs from this function are returned to the command line.
 function varargout = CSIgui_OutputFcn(~, ~, gui)
@@ -530,8 +574,14 @@ if ~isfield(gui, 'inp')
     else, fp = []; 
     end
     
+    % Fixing MATLAB 2026 changed behavior.
+    allFiles = ['*.dat;*.DAT;*.list;*.data;*.dcm;*.DCM;'...
+                '*.par;*.rec;*.PAR;*.REC;*.spar;' ...
+                '*.SPAR;*.sdat;*.SDAT;*.txt;*.TXT;*.mat;'];
+
     % Select-file UI.
-    [fn, fp, fi] = uigetfile({'*.*','All Files (*.*)';...
+    [fn, fp, fi] = uigetfile(...
+        {allFiles,'All Compatible files (*.*)';...
      '*.list;*.data;*.LIST;*.DATA',...
                 'Raw MRS files Philips (*.list, *.data)';...
      '*.dcm;*.DCM;*.par;*.rec;*.PAR;*.REC',...
@@ -1427,7 +1477,11 @@ switch ext
         % NFO from csi-data will be used to merge noise-data.
 
         % Get noise data and check if indexes match
+        % Check if all files have noise component:
+        hasNoise = cellfun(@(x) isfield(x.data, 'noise'), csi_dump);
+        if sum(hasNoise) == numel(csi_dump)
         noise_raw = extractField(csi_dump, 'data.noise',0);
+        
         if ~isempty(noise_raw)            
             % Check dimensions are equal
             ndim = cellfun(@size, extractField(noise_raw, 'raw', 0),...
@@ -1450,6 +1504,11 @@ switch ext
             end
         end
 
+        else
+            CSI_Log({'Noise-field not present in all selected mat-files!'},...
+                    {'Skipped loading noise into memory. Use voxel-noise instead.'});
+        end
+
         % -------- % Post processing
         
         % Clear memory
@@ -1459,13 +1518,13 @@ switch ext
         setappdata(gui.CSIgui_main,'csi', csi); 
 
         % Save Conv data in app-data
-        if ~isempty(conv{foi_ind})
+        if ~isempty(conv{foi_ind}) && ~isscalar(conv{foi_ind}) 
             setappdata(gui.CSIgui_main,'conv', conv{foi_ind});
             clear conv;
         end
 
         % Save MRI data in app-data
-        if ~isempty(mri{foi_ind})
+        if ~isempty(mri{foi_ind}) && ~isscalar(mri{foi_ind}) 
             setappdata(gui.CSIgui_main,'mri', mri{foi_ind}); 
             clear mri;
         end
@@ -7333,6 +7392,7 @@ comb.scaleMatrix = cell(nvox,1);
 
 % WSVD loop. 
 % Apply for every indices excluding the channel index: e.g. every voxel.
+% warning('off', 'MATLAB:singularMatrix');
 for vi = 1:nvox
           
     % Noise covariance matrix / or scaleMatrix
@@ -7346,6 +7406,7 @@ for vi = 1:nvox
 
    
 end
+% warning('on', 'MATLAB:singularMatrix');
 
 csi.data.scaleMatrix = comb.scaleMatrix;
 
@@ -11283,13 +11344,13 @@ function MRI_to_CSIspace(gui)
 
 % Get data: MRI
 if ~isappdata(gui.CSIgui_main, 'mri')
-    CSI_Log({'Requires MRI data!'},{';)'}); return; 
+    CSI_Log({'MRI2CSI space: Requires MRI data!'},{';)'}); return; 
 end
 mri = getappdata(gui.CSIgui_main, 'mri');
 
 % Get data: CSI
 if ~isappdata(gui.CSIgui_main, 'csi')
-    CSI_Log({'Requires MRSI data!'},{';)'}); return; 
+    CSI_Log({'MRI2CSI space: Requires CSI data!'},{';)'}); return; 
 end
 csi = getappdata(gui.CSIgui_main, 'csi');
 
@@ -12637,7 +12698,7 @@ if isfield(csi.data, 'noise')
         ind = num2cell(data2D.voxel.index);
         % Check if noise-array is matched to CSI-data
         CSI_Noise_Checksum(guidata(CSImain_obj));
-        % Get updated appdata
+        % Get updated app data
         csi = getappdata(CSImain_obj, 'csi');
         
         data2D.noise = csi.data.noise.raw(:, ind{:});
@@ -12658,7 +12719,7 @@ function panel_2D_followPlot2D_initiate(hobj)
 %
 % Requires some javascript to work.
 
-% Because of JavaFrame, surpress any warnings about it...
+% Because of JavaFrame, suppress any warnings about it...
 warning('off', 'all');
 
 % Master object
@@ -12747,6 +12808,14 @@ function panel_2D_followPlot2D_menubar(~, ~)
 % Set checkmark on or off in menubar when clicking menubar > snap Window
 % Enable or disable the corresponding function that snaps the slider 
 % window to the plot2D figure.
+
+v = version('-release'); matlabYear = str2double(v(1:4)); 
+
+if matlabYear >= 2025
+    warning(['The Java-based figure framework is no longer supported in MATLAB R2025a and later.' ...
+             ' Will be fixed in future releases. Snap functionality disabled for now.']);
+    return;
+end
 
 % CSIgui data
 hobj = findobj('Tag', 'CSIgui_main', 'Type', 'Figure');
@@ -19003,10 +19072,17 @@ end
 % --- Executes on button press in button_TestSomething.
 function button_TestSomething_Callback(~, ~, gui)
 
-warning('Watch out! Developer testing button. Panic!');
+warning(['This function is experimental. If due crashes the auto-click '...
+         'timer stays active, run delete(timerfindall) to disable.']);
 
 if ~isappdata(gui.CSIgui_main, 'csi'), return; end
 csi = getappdata(gui.CSIgui_main, 'csi');
+
+if ~usejava('jvm')
+    error('moveMouse:NoJava', ...
+        ['Java is required for programmatic mouse control. '...
+        'See openJDK.org or https://adoptium.net/temurin.']);
+end
 
 if ~isfield(csi, 'timer')
     
@@ -19015,10 +19091,9 @@ if ~isfield(csi, 'timer')
     CSI_getPeakOfInterest(csi.xaxis, 'Set a peak-of-interest preset');
     csi = getappdata(gui.CSIgui_main, 'csi');
     
-    t = timer('TimerFcn',@(~,~)auto_click, 'StartDelay', 1); 
+    t = timer('TimerFcn', @(~,~)auto_click, 'StartDelay', 1); 
     t.Period = 2; t.ExecutionMode = 'fixedRate';
-    t.start;
-    csi.timer = t;
+    t.start; csi.timer = t;
     msg = 'enabled.';
 else
     csi.timer.stop; delete(csi.timer);

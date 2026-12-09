@@ -1,4 +1,13 @@
-function moveMouse(pos)
+function javaFail = moveMouse(pos)
+
+if ~usejava('jvm')
+    error('moveMouse:NoJava', ...
+        ['Java is required for programmatic mouse control. '...
+         'See openJDK.org or https://adoptium.net/temurin.']);
+    javaFail = 1;
+    return;
+end
+javaFail = 0;
 
 scrsz = get(0, 'screensize'); w = scrsz(3); h = scrsz(4);
 

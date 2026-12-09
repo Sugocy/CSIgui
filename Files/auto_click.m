@@ -1,9 +1,11 @@
-function auto_click
+function javaFail = auto_click
 
 % fprintf('Running!\n')
 
 N = 0; boi = {'CSIgui_UI_popup', 'CSIgui_UI_edits',...
               'CSIgui_UI_tick', 'CSIgui_UI_button', 'getInput'}; 
+javaFail = 0; % Start with java-fail output negative
+
 while N ~= 1
     
     for kk = 1:numel(boi)
@@ -21,7 +23,8 @@ while N ~= 1
                     fsz = obj.Position; % Figure position: x y w h
                     loc = obj.Children(kk).Position; % Button in figure
                     click_pos = fsz(1:2) + loc(1:2) + (loc(3:4)./2);
-                    moveMouse(click_pos);                
+                    javaFail = moveMouse(click_pos);                
+                    if javaFail, return; end
                     
                 end
             end
